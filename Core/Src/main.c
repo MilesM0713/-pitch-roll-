@@ -21,8 +21,10 @@
 #include "tim.h"
 #include "gpio.h"
 
+
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "servo.h"
 
 /* USER CODE END Includes */
 
@@ -89,6 +91,7 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
+  Servo_Init();
 
   /* USER CODE END 2 */
 
@@ -97,7 +100,12 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-
+        Servo_SetAngle(0);   // 转到0°
+        HAL_Delay(1000);
+        Servo_SetAngle(90);  // 转到90°
+        HAL_Delay(1000);
+        Servo_SetAngle(180); // 转到180°
+        HAL_Delay(1000);
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
