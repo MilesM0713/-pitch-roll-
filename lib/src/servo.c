@@ -44,6 +44,11 @@ void Servo_Init(void)
     HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);
 }
 
+void Servo2_Init(void)
+{
+    HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2);
+}
+
 /**
  * @brief  设置舵机角度 (0° ~ 180°)
  * @param  angle: 目标角度，范围0~180
@@ -64,6 +69,17 @@ void Servo_SetAngle(uint8_t angle)
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, pulse);
 }
 
+void Servo2_SetAngle(uint8_t angle)
+{
+    uint32_t pulse;
+
+    if (angle > 180) angle = 180;
+
+    pulse = CCR_MIN + (uint32_t)(CCR_MAX - CCR_MIN) * angle / 180;
+
+    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, pulse);
+}
+
 /**
  * @brief  直接设置脉宽（微秒）
  * @param  pulse_us: 脉宽，单位微秒，有效范围500~2500
@@ -78,6 +94,14 @@ void Servo_SetPulse(uint16_t pulse_us)
     __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, pulse_us);
 }
 
+void Servo2_SetPulse(uint16_t pulse_us)
+{
+    if (pulse_us < MIN_PULSE_WIDTH) pulse_us = MIN_PULSE_WIDTH;
+    if (pulse_us > MAX_PULSE_WIDTH) pulse_us = MAX_PULSE_WIDTH;
+
+    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, pulse_us);
+}
+
 /**
  * @brief  停止PWM输出
  * @param  无
@@ -85,4 +109,9 @@ void Servo_SetPulse(uint16_t pulse_us)
 void Servo_Stop(void)
 {
     HAL_TIM_PWM_Stop(&htim3, TIM_CHANNEL_1);
+}
+
+void Servo2_Stop(void)
+{
+    HAL_TIM_PWM_Stop(&htim3, TIM_CHANNEL_2);
 }

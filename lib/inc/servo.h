@@ -9,4 +9,10 @@ void Servo_SetAngle(uint8_t angle);
 void Servo_SetPulse(uint16_t pulse_us);
 void Servo_Stop(void);
 
+/* TIM3_CH2 */
+void Servo2_Init(void);
+void Servo2_SetAngle(uint8_t angle);
+void Servo2_SetPulse(uint16_t pulse_us);
+void Servo2_Stop(void);
+
 #endif

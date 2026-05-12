@@ -21,7 +21,6 @@
 #include "tim.h"
 #include "gpio.h"
 
-
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "servo.h"
@@ -77,6 +76,7 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
+  Servo_Init();     // 开启PWM输出
 
   /* USER CODE END Init */
 
@@ -100,12 +100,12 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-        Servo_SetAngle(0);   // 转到0°
-        HAL_Delay(1000);
-        Servo_SetAngle(90);  // 转到90°
-        HAL_Delay(1000);
-        Servo_SetAngle(180); // 转到180°
-        HAL_Delay(1000);
+    Servo_SetAngle(0);   // 转到0°
+    HAL_Delay(1000);
+    Servo_SetAngle(90);  // 转到90°
+    HAL_Delay(1000);
+    Servo_SetAngle(180); // 转到180°
+    HAL_Delay(1000);
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
