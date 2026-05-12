@@ -76,8 +76,7 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-  Servo_Init();     // 开启PWM输出 CH1
-  Servo2_Init();    // 开启PWM输出 CH2
+
 
   /* USER CODE END Init */
 
@@ -85,6 +84,7 @@ int main(void)
   SystemClock_Config();
 
   /* USER CODE BEGIN SysInit */
+  
 
   /* USER CODE END SysInit */
 
@@ -92,7 +92,8 @@ int main(void)
   MX_GPIO_Init();
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
-
+  Servo_Init();     // 开启PWM输出 CH1
+  Servo2_Init();    // 开启PWM输出 CH2
 
   /* USER CODE END 2 */
 
