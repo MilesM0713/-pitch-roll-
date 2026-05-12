@@ -19,6 +19,7 @@
 /* Includes ------------------------------------------------------------------*/
 #include "main.h"
 #include "tim.h"
+#include "usart.h"
 #include "gpio.h"
 
 /* Private includes ----------------------------------------------------------*/
@@ -91,6 +92,7 @@ int main(void)
   /* Initialize all configured peripherals */
   MX_GPIO_Init();
   MX_TIM3_Init();
+  MX_USART3_UART_Init();
   /* USER CODE BEGIN 2 */
   Servo_Init();     // 开启PWM输出 CH1
   Servo2_Init();    // 开启PWM输出 CH2
@@ -102,15 +104,7 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-    Servo_SetAngle(0);   // CH1 转到0°
-    Servo2_SetAngle(0);  // CH2 转到0°
-    HAL_Delay(1000);
-    Servo_SetAngle(90);  // CH1 转到90°
-    Servo2_SetAngle(90); // CH2 转到90°
-    HAL_Delay(1000);
-    Servo_SetAngle(180); // CH1 转到180°
-    Servo2_SetAngle(180);// CH2 转到180°
-    HAL_Delay(1000);
+
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
