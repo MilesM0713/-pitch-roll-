@@ -43,17 +43,11 @@ void IMU_Init(UART_HandleTypeDef *huart) {
     rx_tail = 0;
     memset(&imu_data, 0, sizeof(imu_data));
     new_data_ready = 0;
-    // 启动单字节中断接收
-    uint8_t dummy;
-    HAL_UART_Receive_IT(imu_uart, &dummy, 1);
 }
 
 /* ---------- 中断回调：将收到的字节送入缓冲区 ---------- */
 void IMU_RxCallback(uint8_t byte) {
     Buf_Write(byte);
-    // 重新使能中断（用静态变量保存接收缓冲指针）
-    static uint8_t rx_byte;
-    HAL_UART_Receive_IT(imu_uart, &rx_byte, 1);
 }
 
 /* ---------- 累加校验 ---------- */

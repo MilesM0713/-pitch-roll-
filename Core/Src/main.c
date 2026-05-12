@@ -25,6 +25,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "servo.h"
+#include "imu.h"
 
 /* USER CODE END Includes */
 
@@ -46,16 +47,8 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-UART_HandleTypeDef huart2;   // 电脑串口
-UART_HandleTypeDef huart3;   // IMU 串口
 
-// 用于中断接收的字节变量
-uint8_t uart3_rx_byte;
-
-void SystemClock_Config(void);
-static void MX_GPIO_Init(void);
-static void MX_USART2_UART_Init(void);
-static void MX_USART3_UART_Init(void);
+static uint8_t imu_rx_byte;   // USART3 中断接收缓冲
 
 /* USER CODE END PV */
 
@@ -107,9 +100,9 @@ int main(void)
   /* USER CODE BEGIN 2 */
   Servo_Init();     // 开启PWM输出 CH1
   Servo2_Init();    // 开启PWM输出 CH2
-   IMU_Init(&huart3);   // 将 USART3 交给 IMU 库
-  // 启动 USART3 单字节中断接收
-  HAL_UART_Receive_IT(&huart3, &uart3_rx_byte, 1);
+  IMU_Init(&huart3);                                      // 初始化 IMU 解析器
+  // 启动 USART3 中断接收（单字节）
+  HAL_UART_Receive_IT(&huart3, &imu_rx_byte, 1);
   IMU_Data_t imu;
 
   /* USER CODE END 2 */
@@ -171,12 +164,11 @@ void SystemClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
-// 中断回调：将 USART3 收到的字节送给 IMU 库
+// 中断回调：将 USART3 收到的字节送入 IMU 环形缓冲区，同时重启中断接收
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
     if (huart->Instance == USART3) {
-        // 注意：这里直接使用全局变量 uart3_rx_byte
-        IMU_RxCallback(uart3_rx_byte);
-        HAL_UART_Receive_IT(&huart3, &uart3_rx_byte, 1); // 再次使能
+        IMU_RxCallback(imu_rx_byte);
+        HAL_UART_Receive_IT(&huart3, &imu_rx_byte, 1);
     }
 }
 
