@@ -26,6 +26,7 @@
 /* USER CODE BEGIN Includes */
 #include "servo.h"
 #include "imu.h"
+#include "pid.h"
 
 /* USER CODE END Includes */
 
@@ -98,12 +99,13 @@ int main(void)
   MX_USART3_UART_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
-  Servo_Init();     // 开启PWM输出 CH1
-  Servo2_Init();    // 开启PWM输出 CH2
+  Servo_Init();     // 开启PWM输出 CH1 (pitch 舵机，绕世界Y轴)
+  Servo2_Init();    // 开启PWM输出 CH2 (roll  舵机，绕世界X轴)
   IMU_Init(&huart3);                                      // 初始化 IMU 解析器
   // 启动 USART3 中断接收（单字节）
   HAL_UART_Receive_IT(&huart3, &imu_rx_byte, 1);
   IMU_Data_t imu;
+  uint32_t last_tick = HAL_GetTick();   // 用于 PID 的 dt 计算
 
   /* USER CODE END 2 */
 
@@ -115,9 +117,24 @@ int main(void)
 
     if (IMU_GetData(&imu)) {         // 有新数据
       IMU_PrintData(&imu, &huart2); // 发送到电脑串口
+
+      // ── PID 云台自稳：让 IMU 的 Z 轴始终朝上 ──
+      // 计算时间间隔 dt（秒）
+      uint32_t now = HAL_GetTick();
+      float dt = (now - last_tick) / 1000.0f;
+      last_tick = now;
+
+      // Gimbal_Stabilize 内部根据 IMU roll/pitch 计算舵机角度
+      uint8_t roll_servo, pitch_servo;
+      Gimbal_Stabilize(imu.roll, imu.pitch, dt,
+                       &roll_servo, &pitch_servo);
+
+      // 输出到舵机
+      Servo_SetAngle(pitch_servo);   // CH1 — pitch 舵机（绕世界Y轴）
+      Servo2_SetAngle(roll_servo);   // CH2 — roll  舵机（绕世界X轴）
     }
     /* USER CODE END WHILE */
-    
+
     /* USER CODE BEGIN 3 */
   }
   /* USER CODE END 3 */
