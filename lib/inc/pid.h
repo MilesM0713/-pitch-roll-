@@ -6,6 +6,10 @@
 /* ================================================================
  * PID 控制器 —— 用于二轴云台自稳
  *
+ * 控制目标：驱动云台使 IMU 机体 Z 轴指向世界坐标系中的目标方向向量 T。
+ * 原理：将目标向量 T 变换到机体坐标系，用旋转矩阵求误差角，
+ *       两独立 PID 分别控制 roll 和 pitch 舵机，使误差收敛到 0。
+ *
  * 使用方式（在 main.c 主循环中调用）：
  *
  *   #include "pid.h"
@@ -23,10 +27,11 @@
  *           last_tick = now;
  *
  *           uint8_t roll_servo, pitch_servo;
- *           Gimbal_Stabilize(imu.roll, imu.pitch, dt,
+ *           Gimbal_Stabilize(TARGET_X, TARGET_Y, TARGET_Z,
+ *                            imu.roll, imu.pitch, imu.yaw, dt,
  *                            &roll_servo, &pitch_servo);
- *           Servo_SetAngle(pitch_servo);   // CH1 → pitch 舵机（绕世界Y轴）
- *           Servo2_SetAngle(roll_servo);   // CH2 → roll  舵机（绕世界X轴）
+ *           Servo_SetAngle(pitch_servo);
+ *           Servo2_SetAngle(roll_servo);
  *       }
  *   }
  * ================================================================ */
@@ -63,15 +68,21 @@ float PID_Update(PID_t *pid, float error, float dt);
 /* ── 云台自稳控制 ── */
 
 /**
- * 云台自稳：根据 IMU 实测 roll/pitch 计算出舵机角度
+ * 二轴云台自稳：驱动机体 Z 轴指向目标向量
  *
- * @param roll_meas    IMU 实测 roll 角（度）
- * @param pitch_meas   IMU 实测 pitch 角（度）
- * @param dt           距离上次调用的时间间隔（秒）
- * @param roll_servo   输出：roll 舵机目标角度（0~180）
- * @param pitch_servo  输出：pitch 舵机目标角度（0~180）
+ * 将世界坐标系中的目标方向向量 T，通过旋转矩阵变换到机体坐标系，
+ * 用精确公式算出绕 body-x 和 body-y 所需旋转角作为误差，
+ * 经 PID 输出后映射到舵机角度。
+ *
+ * @param target_x/y/z  世界坐标系中的目标方向向量（无需归一化，自动处理）
+ * @param roll/pitch/yaw_deg  IMU 实测欧拉角（度）
+ * @param dt            距离上次调用的时间间隔（秒）
+ * @param roll_servo    输出：roll 舵机目标角度（0~180）
+ * @param pitch_servo   输出：pitch 舵机目标角度（0~180）
  */
-void Gimbal_Stabilize(float roll_meas, float pitch_meas, float dt,
+void Gimbal_Stabilize(float target_x, float target_y, float target_z,
+                      float roll_deg, float pitch_deg, float yaw_deg,
+                      float dt,
                       uint8_t *roll_servo, uint8_t *pitch_servo);
 
 /**

@@ -38,6 +38,11 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 
+/* 目标方向向量（世界坐标系）：云台将驱动机体 Z 轴指向此方向 */
+#define TARGET_X  0.0f
+#define TARGET_Y  0.0f
+#define TARGET_Z  1.0f
+
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -118,15 +123,16 @@ int main(void)
     if (IMU_GetData(&imu)) {         // 有新数据
       IMU_PrintData(&imu, &huart2); // 发送到电脑串口
 
-      // ── PID 云台自稳：让 IMU 的 Z 轴始终朝上 ──
+      // ── PID 云台自稳：驱动 Z 轴指向目标向量 ──
       // 计算时间间隔 dt（秒）
       uint32_t now = HAL_GetTick();
       float dt = (now - last_tick) / 1000.0f;
       last_tick = now;
 
-      // Gimbal_Stabilize 内部根据 IMU roll/pitch 计算舵机角度
+      // Gimbal_Stabilize 内部通过旋转矩阵算出误差角
       uint8_t roll_servo, pitch_servo;
-      Gimbal_Stabilize(imu.roll, imu.pitch, dt,
+      Gimbal_Stabilize(TARGET_X, TARGET_Y, TARGET_Z,
+                       imu.roll, imu.pitch, imu.yaw, dt,
                        &roll_servo, &pitch_servo);
 
       // 输出到舵机

@@ -2,26 +2,40 @@
  * @file    pid.c
  * @brief   PID 控制器及二轴云台自稳控制
  *
- * 控制策略：
- *   目标：IMU 机体 Z 轴始终朝上 → IMU roll = 0°, pitch = 0°
- *   方法：以 IMU 实测 roll/pitch 为反馈，两个独立 PID 分别驱动
- *         roll 舵机（绕世界X轴）和 pitch 舵机（绕世界Y轴）
- *   原理：当云台绕世界 X/Y 轴旋转时，IMU 的 roll/pitch 读数
- *         与舵机角度之间存在单调对应关系，闭环 PID 可直接收敛。
+ * 控制目标：让 IMU 机体 Z 轴指向世界坐标系中的目标向量 T。
+ *
+ * 方法：
+ *   1. 由 IMU 欧拉角 (ψ, θ, φ) 计算旋转矩阵 R (body → world)
+ *   2. 将目标向量 T̂ 变换到机体坐标系: T_body = Rᵀ · T̂ = [a, b, c]ᵀ
+ *   3. 对当前 Z 轴 [0,0,1]ᵀ 施加小校正 R_x(α)·R_y(β)，令其等于 [a,b,c]ᵀ:
+ *        β = arcsin(a)           绕 body-y → pitch 舵机
+ *        α = atan2(-b, c)        绕 body-x → roll  舵机
+ *   4. 两独立 PID 分别驱动误差到 0，输出映射到舵机角度
+ *
+ * 限制：
+ *   - 二轴云台无法通过 X/Y 旋转达到仰角 >±90° 的目标，此时产生万向锁
+ *   - 绕 Z 轴（偏航）完全自由不受控
  */
 
 #include "pid.h"
+#include <math.h>
+
+#ifndef M_PI
+#define M_PI 3.14159265358979323846f
+#endif
+#define DEG_TO_RAD (M_PI / 180.0f)
+#define RAD_TO_DEG (180.0f / M_PI)
 
 /* ================================================================
  * PID 参数（请根据实际机械特性调整）
  * ================================================================ */
 
-/* roll 通道 PID（绕世界X轴） */
+/* roll 通道 PID（绕 body-x 轴） */
 #define ROLL_KP         2.0f    /* 比例：越大响应越快，过大会震荡 */
 #define ROLL_KI         0.05f   /* 积分：消除静差，过大会超调 */
 #define ROLL_KD         0.1f    /* 微分：抑制震荡，过大会引入噪声 */
 
-/* pitch 通道 PID（绕世界Y轴） */
+/* pitch 通道 PID（绕 body-y 轴） */
 #define PITCH_KP        2.0f
 #define PITCH_KI        0.05f
 #define PITCH_KD        0.1f
@@ -123,18 +137,20 @@ float PID_Update(PID_t *pid, float error, float dt)
  * ================================================================ */
 
 /**
- * Gimbal_Stabilize — 由 IMU 角度算出舵机角度
+ * Gimbal_Stabilize — 驱动 Z 轴指向世界坐标系中的目标向量
  *
- * 控制律：
- *   误差 = 0° - 实测角度 （目标 Z 朝上时 roll = pitch = 0）
- *   PID 输出后叠加到舵机中位（90°）
+ * 对二轴云台（roll 绕 body-x, pitch 绕 body-y）给定任意目标方向，
+ * 通过旋转矩阵将目标变换到机体坐标系，算出误差角闭环收敛。
  *
- *        舵机角度 = 90° + PID(误差)
- *
- * 由于 roll 舵机绕世界 X 轴旋转、pitch 舵机绕世界 Y 轴旋转，
- * 与 IMU 欧拉角的 roll/pitch 定义方向一致，因此直接纠偏即可收敛。
+ * @param target_x/y/z  目标方向向量（世界坐标系，无需归一化）
+ * @param roll/pitch/yaw_deg  IMU 实测欧拉角（度）
+ * @param dt            采样间隔（秒）
+ * @param roll_servo    输出 roll 舵机角度 0~180
+ * @param pitch_servo   输出 pitch 舵机角度 0~180
  */
-void Gimbal_Stabilize(float roll_meas, float pitch_meas, float dt,
+void Gimbal_Stabilize(float target_x, float target_y, float target_z,
+                      float roll_deg, float pitch_deg, float yaw_deg,
+                      float dt,
                       uint8_t *roll_servo, uint8_t *pitch_servo)
 {
     /* 首次调用时初始化 PID */
@@ -146,31 +162,67 @@ void Gimbal_Stabilize(float roll_meas, float pitch_meas, float dt,
         initialized = 1;
     }
 
-    /* ── 计算误差 ──
-     * 目标：roll = 0, pitch = 0（Z 轴朝上）
-     * 误差 = 目标 - 测量 = -测量值          */
-    float roll_err  = -roll_meas;
-    float pitch_err = -pitch_meas;
+    /* ── 1. 归一化目标向量 ── */
+    float len = sqrtf(target_x*target_x + target_y*target_y + target_z*target_z);
+    if (len < 1e-6f) return;              /* 零向量，无法对齐 */
+    float tx = target_x / len;
+    float ty = target_y / len;
+    float tz = target_z / len;
 
-    /* ── PID 计算 ──
-     * 输出范围 [-OUTPUT_LIMIT, +OUTPUT_LIMIT] 度            */
+    /* ── 2. 欧拉角 → 弧度 ── */
+    float r = roll_deg  * DEG_TO_RAD;
+    float p = pitch_deg * DEG_TO_RAD;
+    float y = yaw_deg   * DEG_TO_RAD;
+
+    float cr = cosf(r), sr = sinf(r);
+    float cp = cosf(p), sp = sinf(p);
+    float cy = cosf(y), sy = sinf(y);
+
+    /* ── 3. T_body = Rᵀ · T̂ ──
+     *    R = R_z(y) · R_y(p) · R_x(r)
+     *    Rᵀ 的三行 = R 的三列
+     *
+     *    a = R[0][0]·tx + R[1][0]·ty + R[2][0]·tz    (body-x 分量)
+     *    b = R[0][1]·tx + R[1][1]·ty + R[2][1]·tz    (body-y 分量)
+     *    c = R[0][2]·tx + R[1][2]·ty + R[2][2]·tz    (body-z 分量)
+     *
+     *    当 Z 已指向目标: T_body = [0, 0, 1]ᵀ        */
+    float a = cy*cp * tx + sy*cp * ty + (-sp) * tz;
+    float b = (cy*sp*sr - sy*cr) * tx
+            + (sy*sp*sr + cy*cr) * ty
+            + (cp*sr) * tz;
+    float c = (cy*sp*cr + sy*sr) * tx
+            + (sy*sp*cr - cy*sr) * ty
+            + (cp*cr) * tz;
+
+    /* ── 4. 误差角 ──
+     *    对 Z 轴施加 R_x(α)·R_y(β) 后应指向 T_body:
+     *      [sinβ, -sinα·cosβ, cosα·cosβ]ᵀ = [a, b, c]ᵀ
+     *    →
+     *      β = arcsin(a)            绕 body-y（pitch 舵机）
+     *      α = atan2(-b, c)         绕 body-x（roll  舵机）
+     *
+     *    转换为度，保持与 PID 参数（度域调优）兼容      */
+    float pitch_err = asinf(a) * RAD_TO_DEG;
+    float roll_err  = atan2f(-b, c) * RAD_TO_DEG;
+
+    /* ── 5. PID 计算 ── */
     float roll_out  = PID_Update(&pid_roll,  roll_err,  dt);
     float pitch_out = PID_Update(&pid_pitch, pitch_err, dt);
 
-    /* ── 映射到舵机角度 ──
-     * 舵机中位 90° 对应机械零位（云台水平）
-     * PID 输出为正 → 舵机向正角度方向转动                 */
-    int r = (int)(SERVO_CENTER + roll_out);
-    int p = (int)(SERVO_CENTER + pitch_out);
+    /* ── 6. 映射到舵机角度 ──
+     *    舵机中位 90° 对应机械零位                        */
+    int r_servo = (int)(SERVO_CENTER + roll_out);
+    int p_servo = (int)(SERVO_CENTER + pitch_out);
 
-    /* ── 限幅到舵机行程 ── */
-    if (r < SERVO_MIN) r = SERVO_MIN;
-    if (r > SERVO_MAX) r = SERVO_MAX;
-    if (p < SERVO_MIN) p = SERVO_MIN;
-    if (p > SERVO_MAX) p = SERVO_MAX;
+    /* ── 7. 限幅到舵机行程 ── */
+    if (r_servo < SERVO_MIN) r_servo = SERVO_MIN;
+    if (r_servo > SERVO_MAX) r_servo = SERVO_MAX;
+    if (p_servo < SERVO_MIN) p_servo = SERVO_MIN;
+    if (p_servo > SERVO_MAX) p_servo = SERVO_MAX;
 
-    *roll_servo  = (uint8_t)r;
-    *pitch_servo = (uint8_t)p;
+    *roll_servo  = (uint8_t)r_servo;
+    *pitch_servo = (uint8_t)p_servo;
 }
 
 /* ── 获取内部 PID 指针，用于运行时调参 ── */
