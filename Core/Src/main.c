@@ -28,6 +28,8 @@
 #include "servo.h"
 #include "imu.h"
 #include "pid.h"
+#include "uart_cmd.h"
+#include <math.h>
 
 /* USER CODE END Includes */
 
@@ -39,10 +41,10 @@
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
 
-/* 目标方向向量（世界坐标系）：云台将驱动机体 Z 轴指向此方向 */
-#define TARGET_X  0.0f
-#define TARGET_Y  0.0f
-#define TARGET_Z  1.0f
+/* 目标方向向量（世界坐标系），默认竖直向上，可通过 USART1 命令更新 */
+static float target_x = 0.0f;
+static float target_y = 0.0f;
+static float target_z = 1.0f;
 
 /* USER CODE END PD */
 
@@ -56,6 +58,7 @@
 /* USER CODE BEGIN PV */
 
 static uint8_t imu_rx_byte;   // USART3 中断接收缓冲
+static uint8_t uart1_rx_byte; // USART1 中断接收缓冲
 
 /* USER CODE END PV */
 
@@ -110,6 +113,7 @@ int main(void)
   Servo_Init();     // 开启PWM输出 CH1 (pitch 舵机，绕世界Y轴)
   Servo2_Init();    // 开启PWM输出 CH2 (roll  舵机，绕世界X轴)
   IMU_Init(&huart3);                                      // 初始化 IMU 解析器
+  UartCmd_Init(&huart1);                                  // 初始化 USART1 命令收发（DMA TX + 中断 RX）
   // 启动 USART3 中断接收（单字节）
   HAL_UART_Receive_IT(&huart3, &imu_rx_byte, 1);
   IMU_Data_t imu;
@@ -121,20 +125,32 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    IMU_Parse();                     // 从 USART3 缓冲区中解出数据帧
+    IMU_Parse();        // USART3：解析 IMU 数据帧
+    UartCmd_ParseLine(); // USART1：解析目标朝向命令
 
-    if (IMU_GetData(&imu)) {         // 有新数据
-      IMU_PrintData(&imu, &huart2); // 发送到电脑串口
+    /* 检查是否有新的目标朝向命令 */
+    Target_t tgt;
+    if (UartCmd_GetTarget(&tgt)) {
+        target_x = tgt.x;
+        target_y = tgt.y;
+        target_z = tgt.z;
+        PID_Reset(Gimbal_GetRollPID());   // 切换目标时清零积分
+        PID_Reset(Gimbal_GetPitchPID());
+    }
+
+    if (IMU_GetData(&imu)) {         // 有新 IMU 数据
+      // 通过 USART1 DMA 非阻塞打印 IMU 数据
+      UartCmd_Printf("R%.1f P%.1f Y%.1f T%.2f %.2f %.2f\r\n",
+                     imu.roll, imu.pitch, imu.yaw,
+                     target_x, target_y, target_z);
 
       // ── PID 云台自稳：驱动 Z 轴指向目标向量 ──
-      // 计算时间间隔 dt（秒）
       uint32_t now = HAL_GetTick();
       float dt = (now - last_tick) / 1000.0f;
       last_tick = now;
 
-      // Gimbal_Stabilize 内部通过旋转矩阵算出误差角
       uint8_t roll_servo, pitch_servo;
-      Gimbal_Stabilize(TARGET_X, TARGET_Y, TARGET_Z,
+      Gimbal_Stabilize(target_x, target_y, target_z,
                        imu.roll, imu.pitch, imu.yaw, dt,
                        &roll_servo, &pitch_servo);
 
@@ -190,11 +206,25 @@ void SystemClock_Config(void)
 
 /* USER CODE BEGIN 4 */
 
-// 中断回调：将 USART3 收到的字节送入 IMU 环形缓冲区，同时重启中断接收
+// 中断回调：分发到各模块的接收处理
 void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
     if (huart->Instance == USART3) {
         IMU_RxCallback(imu_rx_byte);
         HAL_UART_Receive_IT(&huart3, &imu_rx_byte, 1);
+    }
+    if (huart->Instance == USART1) {
+        UartCmd_RxCallback(uart1_rx_byte);
+        // UartCmd_RxCallback 内部已重启接收
+    }
+}
+
+// 错误回调：串口出错后重新启动接收
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart) {
+    if (huart->Instance == USART3) {
+        HAL_UART_Receive_IT(&huart3, &imu_rx_byte, 1);
+    }
+    if (huart->Instance == USART1) {
+        UartCmd_RxErrorCallback();
     }
 }
 
