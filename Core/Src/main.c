@@ -112,6 +112,8 @@ int main(void)
   /* USER CODE BEGIN 2 */
   Servo_Init();     // 开启PWM输出 CH1 (pitch 舵机，绕世界Y轴)
   Servo2_Init();    // 开启PWM输出 CH2 (roll  舵机，绕世界X轴)
+  Servo_SetAngle(90);   // 回中位
+  Servo2_SetAngle(90);  // 回中位
   IMU_Init(&huart3);                                      // 初始化 IMU 解析器
   UartCmd_Init(&huart1);                                  // 初始化 USART1 命令收发（DMA TX + 中断 RX）
   // 启动 USART3 中断接收（单字节）
