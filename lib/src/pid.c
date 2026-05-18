@@ -49,6 +49,12 @@
 
 #define INTEGRAL_LIMIT  200     /* 积分限幅，防饱和积分深度过大 */
 
+/* ── 滞回控制 ── */
+
+#define HYST_FREEZE_THRESH   1.0f   /* 冻结阈值（度）：误差幅值低于此值时冻结舵机 */
+#define HYST_RELEASE_THRESH  2.0f   /* 释放阈值（度）：误差幅值超过此值恢复控制 */
+                                     /* 双阈值防止临界点反复切换 */
+
 /* ================================================================
  * 内部状态
  * ================================================================ */
@@ -56,6 +62,11 @@
 static PID_t pid_roll;      /* roll 通道 PID */
 static PID_t pid_pitch;     /* pitch 通道 PID */
 static uint8_t initialized = 0;
+
+/* ── 滞回控制内部状态 ── */
+static uint8_t  hyst_active = 0;          /* 1=正在冻结舵机输出 */
+static uint8_t  last_roll_servo  = SERVO_CENTER;   /* 上次实际输出的舵机角度 */
+static uint8_t  last_pitch_servo = SERVO_CENTER;
 
 /* ================================================================
  * PID 基础操作实现
@@ -206,6 +217,35 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
     float pitch_err = asinf(a) * RAD_TO_DEG;
     float roll_err  = atan2f(-b, c) * RAD_TO_DEG;
 
+    /* ── 4a. 滞回控制 ──
+     *    当误差幅值很小时冻结舵机输出，避免天线板微小抖动。
+     *    双阈值设计：进入冻结后需误差超过释放阈值才恢复，
+     *    防止在临界点反复切换。
+     *    退出滞回时重置 PID 微分缓存，防止导数突变。     */
+    {
+        float err_mag = sqrtf(roll_err * roll_err + pitch_err * pitch_err);
+
+        if (hyst_active) {
+            if (err_mag > HYST_RELEASE_THRESH) {
+                hyst_active = 0;
+                /* 重置微分缓存，避免恢复瞬间的导数尖峰 */
+                pid_roll.prev_error  = roll_err;
+                pid_pitch.prev_error = pitch_err;
+            } else {
+                *roll_servo  = last_roll_servo;
+                *pitch_servo = last_pitch_servo;
+                return;
+            }
+        } else {
+            if (err_mag < HYST_FREEZE_THRESH) {
+                hyst_active = 1;
+                *roll_servo  = last_roll_servo;
+                *pitch_servo = last_pitch_servo;
+                return;
+            }
+        }
+    }
+
     /* ── 5. PID 计算 ── */
     float roll_out  = PID_Update(&pid_roll,  roll_err,  dt);
     float pitch_out = PID_Update(&pid_pitch, pitch_err, dt);
@@ -220,6 +260,10 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
     if (r_servo > SERVO_MAX) r_servo = SERVO_MAX;
     if (p_servo < SERVO_MIN) p_servo = SERVO_MIN;
     if (p_servo > SERVO_MAX) p_servo = SERVO_MAX;
+
+    /* ── 保存供滞回冻结时使用 ── */
+    last_roll_servo  = (uint8_t)r_servo;
+    last_pitch_servo = (uint8_t)p_servo;
 
     *roll_servo  = (uint8_t)r_servo;
     *pitch_servo = (uint8_t)p_servo;
