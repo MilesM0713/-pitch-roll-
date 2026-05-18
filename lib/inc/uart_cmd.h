@@ -13,6 +13,7 @@
 #define UART_CMD_H
 
 #include <stdint.h>
+#include "stm32f1xx_hal.h"
 
 /* ── 初始化 ── */
 void UartCmd_Init(UART_HandleTypeDef *huart);

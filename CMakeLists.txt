@@ -48,6 +48,7 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     lib/src/servo.c
     lib/src/imu.c
     lib/src/pid.c
+    lib/src/uart_cmd.c
 )
 
 # Add include paths
