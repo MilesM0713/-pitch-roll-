@@ -21,8 +21,8 @@ void UartCmd_Init(UART_HandleTypeDef *huart);
 /* ── DMA 发送（非阻塞 printf） ── */
 void UartCmd_Printf(const char *fmt, ...);
 
-/* ── 中断回调：将收到的字节送入行缓冲区 ── */
-void UartCmd_RxCallback(uint8_t byte);
+/* ── 中断回调：将收到的字节送入行缓冲区（字节由 HAL 存入内部变量） ── */
+void UartCmd_RxCallback(void);
 
 /* ── 错误回调：UART 出错后重新启动接收 ── */
 void UartCmd_RxErrorCallback(void);

@@ -58,7 +58,6 @@ static float target_z = 1.0f;
 /* USER CODE BEGIN PV */
 
 static uint8_t imu_rx_byte;   // USART3 中断接收缓冲
-static uint8_t uart1_rx_byte; // USART1 中断接收缓冲
 
 /* USER CODE END PV */
 
@@ -215,8 +214,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart) {
         HAL_UART_Receive_IT(&huart3, &imu_rx_byte, 1);
     }
     if (huart->Instance == USART1) {
-        UartCmd_RxCallback(uart1_rx_byte);
-        // UartCmd_RxCallback 内部已重启接收
+        UartCmd_RxCallback();  // 字节已在模块内部的 rx_byte 中
     }
 }
 

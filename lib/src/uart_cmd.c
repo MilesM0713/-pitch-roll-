@@ -20,6 +20,9 @@
 
 static UART_HandleTypeDef *uart1;
 
+/* ── RX 字节接收 ── */
+static volatile uint8_t rx_byte = 0;
+
 /* ── RX 行缓冲 ── */
 static char    rx_line[LINE_BUF_SIZE];
 static volatile uint8_t rx_idx     = 0;
@@ -39,7 +42,8 @@ static char tx_buf[PRINTF_BUF_SIZE];
 void UartCmd_Init(UART_HandleTypeDef *huart)
 {
     uart1 = huart;
-    HAL_UART_Receive_IT(uart1, (uint8_t*)rx_line, 1);
+    /* 接收目标：内部 rx_byte，与 USART3 + imu_rx_byte 模式一致 */
+    HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
 }
 
 /* ================================================================
@@ -69,12 +73,13 @@ void UartCmd_Printf(const char *fmt, ...)
  * 中断回调：接收字节 → 行缓冲
  * ================================================================ */
 
-void UartCmd_RxCallback(uint8_t byte)
+void UartCmd_RxCallback(void)
 {
+    uint8_t byte = rx_byte;   /* HAL 已将字节存入此处 */
+
     if (line_ready) {
-        /* 上一行未被主循环消费，丢弃当前字节 */
-        static uint8_t drop;
-        HAL_UART_Receive_IT(uart1, &drop, 1);
+        /* 上一行未被主循环消费，丢弃当前字节，重新接收 */
+        HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
         return;
     }
 
@@ -88,7 +93,7 @@ void UartCmd_RxCallback(uint8_t byte)
     }
 
     if (byte == '\r') {
-        HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_line[rx_idx], 1);
+        HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
         return;
     }
 
@@ -99,7 +104,8 @@ void UartCmd_RxCallback(uint8_t byte)
         return;
     }
 
-    HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_line[rx_idx], 1);
+    /* 接收下一个字节到同一位置 */
+    HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
 }
 
 /* ================================================================
@@ -138,7 +144,7 @@ void UartCmd_ParseLine(void)
     /* 重置行缓冲，重启 RX 中断 */
     rx_idx = 0;
     line_ready = 0;
-    HAL_UART_Receive_IT(uart1, (uint8_t*)rx_line, 1);
+    HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
 }
 
 /* ================================================================
@@ -148,7 +154,7 @@ void UartCmd_ParseLine(void)
 void UartCmd_RxErrorCallback(void)
 {
     if (!line_ready) {
-        HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_line[rx_idx], 1);
+        HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
     }
 }
 
