@@ -215,7 +215,7 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
      *
      *    转换为度，保持与 PID 参数（度域调优）兼容      */
     float pitch_err = -asinf(a) * RAD_TO_DEG;
-    float roll_err  = -atan2f(-b, c) * RAD_TO_DEG;
+    float roll_err  =  atan2f(-b, c) * RAD_TO_DEG;
 
     /* ── 4a. 滞回控制 ──
      *    当误差幅值很小时冻结舵机输出，避免天线板微小抖动。
