@@ -30,6 +30,7 @@
 #include "pid.h"
 #include "uart_cmd.h"
 #include <math.h>
+#include <stdio.h>
 
 /* USER CODE END Includes */
 
@@ -137,6 +138,13 @@ int main(void)
         target_z = tgt.z;
         PID_Reset(Gimbal_GetRollPID());   // 切换目标时清零积分
         PID_Reset(Gimbal_GetPitchPID());
+
+        /* USART2 打印收到的目标位置 */
+        char buf[64];
+        int len = snprintf(buf, sizeof(buf),
+                          "[TGT] X:%.2f Y:%.2f Z:%.2f\r\n",
+                          tgt.x, tgt.y, tgt.z);
+        HAL_UART_Transmit(&huart2, (uint8_t *)buf, len, 100);
     }
 
     if (IMU_GetData(&imu)) {         // 有新 IMU 数据

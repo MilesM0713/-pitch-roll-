@@ -3,30 +3,34 @@
  * @brief   USART1：DMA 非阻塞发送 + 中断接收目标朝向命令
  *
  * TX: UartCmd_Printf() → vsnprintf → HAL_UART_Transmit_DMA（非阻塞）
- * RX: 中断逐字节 → 行缓冲 → UartCmd_ParseLine() 主循环解析
+ * RX: 中断逐字节 → 9 字节二进制帧 → UartCmd_ParseLine() 主循环解析
  *
- * 协议: T x.xx y.yy z.zz\n
- *       例: T 0.0 1.0 0.0\n    (目标为世界 Y 轴方向)
+ * 二进制协议（9 字节）:
+ *   [0]  0xAC       帧头
+ *   [1]  0x01       命令字（目标向量）
+ *   [2-3] X 坐标    int16 LE, 真实值 = raw / 100
+ *   [4-5] Y 坐标    int16 LE, 真实值 = raw / 100
+ *   [6-7] Z 坐标    int16 LE, 真实值 = raw / 100
+ *   [8]  校验和     sum([0]..[7]) & 0xFF
  */
 
 #include "uart_cmd.h"
 #include <stdarg.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
-#define LINE_BUF_SIZE    64
+#define FRAME_SIZE       9
 #define PRINTF_BUF_SIZE 256
+
+extern UART_HandleTypeDef huart2;  /* 调试用 */
 
 static UART_HandleTypeDef *uart1;
 
-/* ── RX 字节接收 ── */
+/* ── RX 二进制帧缓冲 ── */
 static volatile uint8_t rx_byte = 0;
-
-/* ── RX 行缓冲 ── */
-static char    rx_line[LINE_BUF_SIZE];
-static volatile uint8_t rx_idx     = 0;
-static volatile uint8_t line_ready = 0;
+static uint8_t  rx_buf[FRAME_SIZE];
+static volatile uint8_t rx_idx  = 0;
+static volatile uint8_t frame_ready = 0;
 
 /* ── 解析结果 ── */
 static Target_t target;
@@ -42,7 +46,8 @@ static char tx_buf[PRINTF_BUF_SIZE];
 void UartCmd_Init(UART_HandleTypeDef *huart)
 {
     uart1 = huart;
-    /* 接收目标：内部 rx_byte，与 USART3 + imu_rx_byte 模式一致 */
+    rx_idx = 0;
+    frame_ready = 0;
     HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
 }
 
@@ -54,7 +59,6 @@ void UartCmd_Printf(const char *fmt, ...)
 {
     if (uart1 == NULL) return;
 
-    /* 上一次 DMA 发送未完成则跳过 */
     if (uart1->gState != HAL_UART_STATE_READY) return;
     if (uart1->hdmatx->State != HAL_DMA_STATE_READY) return;
 
@@ -70,80 +74,91 @@ void UartCmd_Printf(const char *fmt, ...)
 }
 
 /* ================================================================
- * 中断回调：接收字节 → 行缓冲
+ * 中断回调：状态机搜索 0xAC 帧头并接收完整帧
  * ================================================================ */
 
 void UartCmd_RxCallback(void)
 {
-    uint8_t byte = rx_byte;   /* HAL 已将字节存入此处 */
+    uint8_t byte = rx_byte;
 
-    if (line_ready) {
-        /* 上一行未被主循环消费，丢弃当前字节，重新接收 */
+    if (frame_ready) {
+        /* 上一帧未被主循环消费 */
         HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
         return;
     }
 
-    if (byte == '\n') {
-        if (rx_idx > 0) {
-            rx_line[rx_idx] = '\0';
-            line_ready = 1;
+    if (rx_idx == 0) {
+        /* 搜索帧头 0xAC */
+        if (byte == 0xAC) {
+            rx_buf[0] = byte;
+            rx_idx = 1;
         }
-        /* 已完成一行，暂停接收，等待主循环消费后重启 */
-        return;
+    } else {
+        rx_buf[rx_idx++] = byte;
+        if (rx_idx >= FRAME_SIZE) {
+            frame_ready = 1;
+            return;  /* 暂停接收，等待主循环消费 */
+        }
     }
 
-    if (byte == '\r') {
-        HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
-        return;
-    }
-
-    rx_line[rx_idx++] = byte;
-    if (rx_idx >= LINE_BUF_SIZE - 1) {
-        rx_line[rx_idx] = '\0';
-        line_ready = 1;
-        return;
-    }
-
-    /* 接收下一个字节到同一位置 */
     HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
 }
 
 /* ================================================================
- * 主循环解析：从行缓冲中提取目标向量
+ * 主循环解析：校验并提取目标向量
  * ================================================================ */
 
 void UartCmd_ParseLine(void)
 {
-    if (!line_ready) return;
+    if (!frame_ready) return;
 
-    /* 支持的格式: T <x> <y> <z>  (空格分隔，浮点数) */
-    if (rx_line[0] == 'T' && rx_idx >= 3) {
-        char *p = rx_line + 1;
-        float v[3];
-        int ok = 1;
+    /* ── 调试：USART2 打印原始帧 hex ── */
+    {
+        char dbg[64];
+        int len = snprintf(dbg, sizeof(dbg),
+                          "[RX] %02X %02X %02X %02X %02X %02X %02X %02X %02X\r\n",
+                          rx_buf[0], rx_buf[1], rx_buf[2],
+                          rx_buf[3], rx_buf[4], rx_buf[5],
+                          rx_buf[6], rx_buf[7], rx_buf[8]);
+        HAL_UART_Transmit(&huart2, (uint8_t *)dbg, len, 100);
+    }
 
-        for (int i = 0; i < 3 && ok; i++) {
-            /* 跳过前导空格 */
-            while (*p == ' ' || *p == ',') p++;
-            if (*p == '\0') { ok = 0; break; }
+    /* 校验帧头与命令字 */
+    if (rx_buf[0] != 0xAC || rx_buf[1] != 0x01) {
+        goto reset;
+    }
 
-            char *end;
-            v[i] = strtof(p, &end);
-            if (end == p) { ok = 0; break; }  /* 无有效数字 */
-            p = end;
-        }
-
-        if (ok) {
-            target.x = v[0];
-            target.y = v[1];
-            target.z = v[2];
-            target_fresh = 1;
+    /* 校验和：累加 [0]..[7] */
+    {
+        uint8_t sum = 0;
+        for (int i = 0; i < 8; i++) sum += rx_buf[i];
+        if (sum != rx_buf[8]) {
+            /* 校验和不匹配，打印期望值 */
+            char dbg[32];
+            int len = snprintf(dbg, sizeof(dbg), "[RX] checksum fail exp:%02X\r\n", sum);
+            HAL_UART_Transmit(&huart2, (uint8_t *)dbg, len, 100);
+            goto reset;
         }
     }
 
-    /* 重置行缓冲，重启 RX 中断 */
+    /* 提取 int16 LE → float, /100 */
+    target.x = (int16_t)(rx_buf[3] << 8 | rx_buf[2]) / 100.0f;
+    target.y = (int16_t)(rx_buf[5] << 8 | rx_buf[4]) / 100.0f;
+    target.z = (int16_t)(rx_buf[7] << 8 | rx_buf[6]) / 100.0f;
+    target_fresh = 1;
+
+    /* 调试：打印解析成功 */
+    {
+        char dbg[48];
+        int len = snprintf(dbg, sizeof(dbg),
+                          "[RX] OK X:%.2f Y:%.2f Z:%.2f\r\n",
+                          target.x, target.y, target.z);
+        HAL_UART_Transmit(&huart2, (uint8_t *)dbg, len, 100);
+    }
+
+reset:
     rx_idx = 0;
-    line_ready = 0;
+    frame_ready = 0;
     HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
 }
 
@@ -153,7 +168,7 @@ void UartCmd_ParseLine(void)
 
 void UartCmd_RxErrorCallback(void)
 {
-    if (!line_ready) {
+    if (!frame_ready) {
         HAL_UART_Receive_IT(uart1, (uint8_t*)&rx_byte, 1);
     }
 }
