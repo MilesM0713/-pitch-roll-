@@ -42,9 +42,9 @@
 /* USER CODE BEGIN PD */
 
 /* 目标方向向量（世界坐标系），默认竖直向上，可通过 USART1 命令更新 */
-static float target_x = 0.0f;
+static float target_x = 1.0f;
 static float target_y = 0.0f;
-static float target_z = 1.0f;
+static float target_z = 2.0f;
 
 /* USER CODE END PD */
 
@@ -86,7 +86,7 @@ int main(void)
   /* MCU Configuration--------------------------------------------------------*/
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
-  HAL_Init();
+   HAL_Init();
 
   /* USER CODE BEGIN Init */
 

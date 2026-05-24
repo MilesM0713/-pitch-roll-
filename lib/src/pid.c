@@ -183,7 +183,7 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
     /* ── 2. 欧拉角 → 弧度 ── */
     float r = roll_deg  * DEG_TO_RAD;
     float p = pitch_deg * DEG_TO_RAD;
-    float y = yaw_deg   * DEG_TO_RAD;
+    float y = -yaw_deg  * DEG_TO_RAD;
 
     float cr = cosf(r), sr = sinf(r);
     float cp = cosf(p), sp = sinf(p);
