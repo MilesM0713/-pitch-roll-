@@ -214,7 +214,7 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
      *      α = atan2(-b, c)         绕 body-x（roll  舵机）
      *
      *    转换为度，保持与 PID 参数（度域调优）兼容      */
-    float pitch_err = -asinf(a) * RAD_TO_DEG;
+    float pitch_err = asinf(a) * RAD_TO_DEG;
     float roll_err  =  atan2f(-b, c) * RAD_TO_DEG;
 
     /* ── 4a. 滞回控制 ──
