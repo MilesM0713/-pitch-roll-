@@ -55,6 +55,8 @@
 #define HYST_RELEASE_THRESH  2.0f   /* 释放阈值（度）：误差幅值超过此值恢复控制 */
                                      /* 双阈值防止临界点反复切换 */
 
+#define IMU_PITCH_180_CORRECTION  1   /* 1=IMU 绕 pitch 轴翻转 180°, 0=正常安装 */
+
 /* ================================================================
  * 内部状态
  * ================================================================ */
@@ -205,6 +207,14 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
     float c = (cy*sp*cr + sy*sr) * tx
             + (sy*sp*cr - cy*sr) * ty
             + (cp*cr) * tz;
+
+#if IMU_PITCH_180_CORRECTION
+    /* 补偿 IMU 绕 pitch 轴 180° 物理旋转:
+       R_body→world = R_imu→world · Ry(180°)
+       T_body = Ry(180°) · [a,b,c]ᵀ = [-a, b, -c]ᵀ   */
+    a = -a;
+    c = -c;
+#endif
 
     /* ── 4. 误差角 ──
      *    对 Z 轴施加 R_x(α)·R_y(β) 后应指向 T_body:
