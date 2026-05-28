@@ -224,6 +224,9 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
      *      α = atan2(-b, c)         绕 body-x（roll  舵机）
      *
      *    转换为度，保持与 PID 参数（度域调优）兼容      */
+    /* 钳位 a 到 [-1,1]，防止浮点累积误差导致 asinf 返回 NaN */
+    if (a > 1.0f) a = 1.0f;
+    else if (a < -1.0f) a = -1.0f;
     float pitch_err = asinf(a) * RAD_TO_DEG;
     float roll_err  =  atan2f(-b, c) * RAD_TO_DEG;
 
@@ -289,4 +292,21 @@ PID_t* Gimbal_GetRollPID(void)
 PID_t* Gimbal_GetPitchPID(void)
 {
     return &pid_pitch;
+}
+
+void Gimbal_ResetHysteresis(void)
+{
+    hyst_active = 0;
+    last_roll_servo  = SERVO_CENTER;
+    last_pitch_servo = SERVO_CENTER;
+}
+
+void Gimbal_Init(void)
+{
+    if (initialized) return;
+    PID_Init(&pid_roll,  ROLL_KP,  ROLL_KI,  ROLL_KD,
+             -OUTPUT_LIMIT, OUTPUT_LIMIT);
+    PID_Init(&pid_pitch, PITCH_KP, PITCH_KI, PITCH_KD,
+             -OUTPUT_LIMIT, OUTPUT_LIMIT);
+    initialized = 1;
 }

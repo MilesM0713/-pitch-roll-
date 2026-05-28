@@ -19,8 +19,9 @@
 #include <stdio.h>
 #include <string.h>
 
-#define FRAME_SIZE       9
-#define PRINTF_BUF_SIZE 256
+#define FRAME_SIZE         9
+#define PRINTF_BUF_SIZE  256
+#define DEBUG_HEX_DUMP     0   /* 设为 1 开启原始帧 hex 打印 */
 
 extern UART_HandleTypeDef huart2;  /* 调试用 */
 
@@ -28,7 +29,7 @@ static UART_HandleTypeDef *uart1;
 
 /* ── RX 二进制帧缓冲 ── */
 static volatile uint8_t rx_byte = 0;
-static uint8_t  rx_buf[FRAME_SIZE];
+static volatile uint8_t rx_buf[FRAME_SIZE];
 static volatile uint8_t rx_idx  = 0;
 static volatile uint8_t frame_ready = 0;
 
@@ -113,6 +114,7 @@ void UartCmd_ParseLine(void)
     if (!frame_ready) return;
 
     /* ── 调试：USART2 打印原始帧 hex ── */
+#if DEBUG_HEX_DUMP
     {
         char dbg[64];
         int len = snprintf(dbg, sizeof(dbg),
@@ -122,6 +124,7 @@ void UartCmd_ParseLine(void)
                           rx_buf[6], rx_buf[7], rx_buf[8]);
         HAL_UART_Transmit(&huart2, (uint8_t *)dbg, len, 100);
     }
+#endif
 
     /* 校验帧头与命令字 */
     if (rx_buf[0] != 0xAC || rx_buf[1] != 0x01) {

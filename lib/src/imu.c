@@ -52,6 +52,7 @@ void IMU_RxCallback(uint8_t byte) {
 
 /* ---------- 累加校验 ---------- */
 static uint8_t VerifyChecksum(uint8_t *frame, uint8_t len) {
+    if (len < 2) return 0;
     uint8_t sum = 0;
     for (uint8_t i = 0; i < len - 1; i++) sum += frame[i];
     return (sum == frame[len - 1]);

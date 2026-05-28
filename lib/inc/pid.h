@@ -91,4 +91,14 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
 PID_t* Gimbal_GetRollPID(void);
 PID_t* Gimbal_GetPitchPID(void);
 
+/**
+ * 在 main 初始化阶段调用，确保 PID 在首次 PID_Reset 前已初始化
+ */
+void Gimbal_Init(void);
+
+/**
+ * 重置滞回控制状态（目标切换时调用，防止短暂输出旧舵机角度）
+ */
+void Gimbal_ResetHysteresis(void);
+
 #endif /* __PID_H */

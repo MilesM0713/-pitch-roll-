@@ -116,6 +116,7 @@ int main(void)
   Servo2_SetAngle(90);  // 回中位
   IMU_Init(&huart3);                                      // 初始化 IMU 解析器
   UartCmd_Init(&huart1);                                  // 初始化 USART1 命令收发（DMA TX + 中断 RX）
+  Gimbal_Init();                                            // 提前初始化 PID，防止目标先于 IMU 到达时 PID_Reset 操作未初始化的结构体
   // 启动 USART3 中断接收（单字节）
   HAL_UART_Receive_IT(&huart3, &imu_rx_byte, 1);
   IMU_Data_t imu;
@@ -138,6 +139,7 @@ int main(void)
         target_z = tgt.z;
         PID_Reset(Gimbal_GetRollPID());   // 切换目标时清零积分
         PID_Reset(Gimbal_GetPitchPID());
+        Gimbal_ResetHysteresis();         // 重置滞回状态，防止输出旧舵机角度
 
         /* USART2 打印收到的目标位置 */
         char buf[64];
