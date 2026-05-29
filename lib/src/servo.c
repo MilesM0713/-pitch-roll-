@@ -39,13 +39,14 @@ extern TIM_HandleTypeDef htim3; // 使用TIM3_CH1，根据实际硬件修改
  */
 void Servo_Init(void)
 {
-    // 建议在main.c的初始化部分调用，或直接在此处开启PWM
-    // 开启PWM输出通道
+    // 先设中位脉宽再启动 PWM，避免 CCR 初值 500(0°) 导致上电抖动
+    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, 1500);
     HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1);
 }
 
 void Servo2_Init(void)
 {
+    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, 1500);
     HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_2);
 }
 
