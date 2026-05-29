@@ -177,7 +177,12 @@ void Gimbal_Stabilize(float target_x, float target_y, float target_z,
 
     /* ── 1. 归一化目标向量 ── */
     float len = sqrtf(target_x*target_x + target_y*target_y + target_z*target_z);
-    if (len < 1e-6f) return;              /* 零向量，无法对齐 */
+    if (len < 1e-6f) {
+        /* 零向量，无法对齐，保持中位 */
+        *roll_servo  = SERVO_CENTER;
+        *pitch_servo = SERVO_CENTER;
+        return;
+    }
     float tx = target_x / len;
     float ty = target_y / len;
     float tz = target_z / len;
